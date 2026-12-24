@@ -1,0 +1,22 @@
+[Unit]
+Description=EB Shutdown Notifier — Hasthampatti (Mahendrapuri), Salem (Full Stack v3)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=notifier
+Group=notifier
+WorkingDirectory=/opt/eb-notifier
+EnvironmentFile=/opt/eb-notifier/.env
+ExecStart=/opt/eb-notifier/eb-notifier --config /opt/eb-notifier/config.json --port 1212
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=always
+RestartSec=10
+StartLimitBurst=5
+StartLimitIntervalSec=60
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

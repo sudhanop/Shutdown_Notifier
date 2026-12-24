@@ -1,0 +1,37 @@
+{
+  "location": "Example Area, Example District, Example State",
+  "area": "Example Area",
+  "district": "Example District",
+  "state": "Example State",
+  "locations": [
+    {
+      "id": "example-location",
+      "name": "Example location",
+      "area": "Example Area",
+      "keywords": [],
+      "district": "Example District",
+      "state": "Example State",
+      "active": true
+    }
+  ],
+  "eb_portal_url": "https://www.tnebltd.gov.in/outages/viewshutdown.xhtml",
+  "outage_feed_url": "https://outage.nammamap.in/api/v2/outages",
+  "check_time": "06:00",
+  "timezone": "Asia/Kolkata",
+  "run_on_start": true,
+  "data_dir": "./data",
+  "recipients": [],
+  "dedup": true,
+  "smtp": {
+    "host": "smtp.gmail.com",
+    "port": 587,
+    "username": "your-email@example.com",
+    "password_env": "SMTP_PASS",
+    "from": "your-email@example.com",
+    "from_name": "EB Shutdown Notifier"
+  },
+  "retry": {
+    "max_attempts": 3,
+    "delay_seconds": 30
+  }
+}

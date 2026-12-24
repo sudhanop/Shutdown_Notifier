@@ -1,0 +1,31 @@
+# Compiled output
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Go workspace and build
+vendor/
+/notifier
+/eb-notifier
+*.test
+
+# Local config & state (secrets + runtime data — do not commit)
+.env
+.env.*
+!.env.example
+/config.json
+config.local.json
+data/
+dist/
+ui/dist/
+*.log
+state.json
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store

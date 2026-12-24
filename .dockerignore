@@ -1,0 +1,16 @@
+# Keep the build context small and free of secrets / local runtime state.
+.git
+.gitignore
+.env
+.env.*
+config.json
+data
+eb-notifier
+*.log
+ui/node_modules
+ui/dist
+docs
+scripts
+systemd
+shutdown-manager.sh
+README.md

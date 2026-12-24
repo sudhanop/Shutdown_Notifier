@@ -1,0 +1,26 @@
+services:
+  eb-notifier:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file:
+      - .env
+    volumes:
+      - ./config.json:/app/config.json:ro
+      - eb-data:/app/data
+    environment:
+      - TZ=Asia/Kolkata
+      - DATA_DIR=/app/data
+    ports:
+      - "${APP_PORT:-1212}:1212"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:1212/api/health >/dev/null 2>&1 || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+volumes:
+  eb-data:
+    name: eb-notifier-data
