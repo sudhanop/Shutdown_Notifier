@@ -257,8 +257,11 @@ Verify your SMTP settings and recipient list before relying on morning alerts.
 
 **Via CLI:**
 ```bash
-./shutdown-manager.sh test-email
+./shutdown-manager.sh test-email       # send from the local app
+./shutdown-manager.sh vps-test-email  # prompt for VPS connection and send there
 ```
+
+The VPS command detects Docker vs. native deployment and asks for confirmation before sending to the VPS's active recipients. You can also send from the web UI using **Dashboard → Send test email**.
 
 **Via the UI:**
 - Dashboard → **Send test email**

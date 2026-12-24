@@ -46,7 +46,8 @@ Commands:
   logs [lines]           Show local app logs
   follow-logs            Follow local app logs
   once                   Run a single check now
-  test-email             Send a test email
+  test-email             Send a test email from the local app
+  vps-test-email         Send a confirmed test email from the deployed VPS app
   docker-compose-up      Build and start locally with Docker Compose
   docker-compose-down    Stop the local Docker Compose app (keeps data)
   help                   Show this help
@@ -247,6 +248,80 @@ vps_scp() {
     [[ -n "${SSH_KEY:-}" ]] && options+=(-i "$SSH_KEY")
     [[ "$SSH_PORT" != 22 ]] && options+=(-P "$SSH_PORT")
     scp "${options[@]}" "$1" "$VPS_USER@$VPS_HOST:$2"
+}
+
+collect_vps_login() {
+    prompt_value VPS_HOST "VPS public IP or hostname" "$DEFAULT_VPS_IP"
+    [[ "$VPS_HOST" =~ ^[A-Za-z0-9.-]+$ ]] || die "Enter an IP address or hostname (IPv6 is not supported by this prompt)."
+    prompt_value VPS_USER "SSH username" "$DEFAULT_VPS_USER"
+    [[ "$VPS_USER" =~ ^[A-Za-z_][A-Za-z0-9._-]*$ ]] || die "Invalid SSH username."
+    prompt_value SSH_PORT "SSH port ('default' means port 22)" "$DEFAULT_VPS_PORT"
+    [[ "$SSH_PORT" == default ]] && SSH_PORT=22
+    [[ "$SSH_PORT" =~ ^[0-9]{1,5}$ ]] && (( 10#$SSH_PORT >= 1 && 10#$SSH_PORT <= 65535 )) || die "Invalid SSH port."
+
+    local key_choice
+    if [[ -f "$DEFAULT_SSH_KEY" ]]; then
+        read -r -p "$(printf '%sSSH private key path (or "password" for agent/password auth) [%s]: %s' "$CYAN" "$DEFAULT_SSH_KEY" "$NC")" key_choice
+        SSH_KEY="${key_choice:-$DEFAULT_SSH_KEY}"
+    else
+        printf '%sDefault SSH key not found; you can enter another key or leave blank for agent/password authentication.%s\n' "$YELLOW" "$NC"
+        read -r -p "$(printf '%sSSH private key path: %s' "$CYAN" "$NC")" SSH_KEY
+    fi
+    if [[ "$SSH_KEY" == password || "$SSH_KEY" == none ]]; then
+        SSH_KEY=""
+    elif [[ -n "$SSH_KEY" && ! -f "$SSH_KEY" ]]; then
+        printf '%sSSH key not found; continuing with ssh-agent/password authentication.%s\n' "$YELLOW" "$NC"
+        SSH_KEY=""
+    fi
+    ssh_base_options
+    return 0
+}
+
+validate_remote_app_dir() {
+    [[ "$APP_DIR" == /* && "$APP_DIR" != *" "* && "$APP_DIR" != */../* &&
+        "$APP_DIR" != */.. && "$APP_DIR" != */. &&
+        "$APP_DIR" =~ ^/[A-Za-z0-9_./-]+$ ]] || die "Use an absolute remote path without spaces or '..'."
+}
+
+cmd_vps_test_email() {
+    local VPS_HOST VPS_USER SSH_PORT SSH_KEY APP_DIR
+    banner
+    collect_vps_login
+    prompt_value APP_DIR "Remote install directory" "$DEFAULT_REMOTE_BASE"
+    validate_remote_app_dir
+    printf '\nTarget: %s@%s:%s · %s\n' "$VPS_USER" "$VPS_HOST" "$SSH_PORT" "$APP_DIR"
+    printf '%sThis sends a real test email to the recipients configured on the VPS.%s\n' "$YELLOW" "$NC"
+    confirm "Send the VPS test email now?" || { printf 'Test email cancelled.\n'; return 0; }
+
+    printf '%s→ Detecting deployment mode and sending the test email...%s\n' "$CYAN" "$NC"
+    if vps_ssh "bash -s -- $APP_DIR" <<'REMOTE'
+set -Eeuo pipefail
+app_dir="$1"
+[[ -d "$app_dir" ]] || { echo "Install directory not found: $app_dir" >&2; exit 30; }
+cd "$app_dir"
+[[ -f .deploy-mode ]] || { echo "No deployment marker found; deploy the app first." >&2; exit 31; }
+mode="$(<.deploy-mode)"
+case "$mode" in
+    docker)
+        printf 'Detected Docker deployment. Sending from the running container...\n'
+        docker compose exec -T eb-notifier /usr/local/bin/eb-notifier --test-email --env /dev/null
+        ;;
+    native)
+        [[ -x "$app_dir/eb-notifier" ]] || { echo "Native app binary not found in $app_dir." >&2; exit 32; }
+        printf 'Detected native deployment. Sending from the VPS app directory...\n'
+        "$app_dir/eb-notifier" --test-email --env "$app_dir/.env"
+        ;;
+    *)
+        echo "Unknown deployment mode in $app_dir/.deploy-mode: $mode" >&2
+        exit 33
+        ;;
+esac
+REMOTE
+    then
+        printf '%s✓ VPS test-email command completed.%s\n' "$GREEN" "$NC"
+    else
+        die "VPS test email failed. Check the remote error above, SMTP settings, and active recipients."
+    fi
 }
 
 prepare_deploy_archive() {
@@ -473,31 +548,10 @@ deploy_vps() {
     fi
 
     local VPS_HOST VPS_USER SSH_PORT SSH_KEY WEB_PORT REMOTE_HOME APP_DIR REMOTE_ARCH
-    prompt_value VPS_HOST "VPS public IP or hostname" "$DEFAULT_VPS_IP"
-    [[ "$VPS_HOST" =~ ^[A-Za-z0-9.-]+$ ]] || die "Enter an IP address or hostname (IPv6 is not supported by this prompt)."
-    prompt_value VPS_USER "SSH username" "$DEFAULT_VPS_USER"
-    [[ "$VPS_USER" =~ ^[A-Za-z_][A-Za-z0-9._-]*$ ]] || die "Invalid SSH username."
-    prompt_value SSH_PORT "SSH port ('default' means port 22)" "$DEFAULT_VPS_PORT"
-    [[ "$SSH_PORT" == default ]] && SSH_PORT=22
-    [[ "$SSH_PORT" =~ ^[0-9]{1,5}$ ]] && (( 10#$SSH_PORT >= 1 && 10#$SSH_PORT <= 65535 )) || die "Invalid SSH port."
-    local key_choice
-    if [[ -f "$DEFAULT_SSH_KEY" ]]; then
-        read -r -p "$(printf '%sSSH private key path (or "password" for agent/password auth) [%s]: %s' "$CYAN" "$DEFAULT_SSH_KEY" "$NC")" key_choice
-        SSH_KEY="${key_choice:-$DEFAULT_SSH_KEY}"
-    else
-        printf '%sDefault SSH key not found; you can enter another key or leave blank for agent/password authentication.%s\n' "$YELLOW" "$NC"
-        read -r -p "$(printf '%sSSH private key path: %s' "$CYAN" "$NC")" SSH_KEY
-    fi
-    if [[ "$SSH_KEY" == password || "$SSH_KEY" == none ]]; then
-        SSH_KEY=""
-    elif [[ -n "$SSH_KEY" && ! -f "$SSH_KEY" ]]; then
-        printf '%sSSH key not found; continuing with ssh-agent/password authentication.%s\n' "$YELLOW" "$NC"
-        SSH_KEY=""
-    fi
+    collect_vps_login
     prompt_value WEB_PORT "Browser/web port for this app" "$PORT"
     valid_port "$WEB_PORT" || die "Choose a port from 1024 through 65535."
 
-    ssh_base_options
     printf '\n%s→ Checking SSH connection to %s@%s:%s (deployment has not started yet)...%s\n' \
         "$CYAN" "$VPS_USER" "$VPS_HOST" "$SSH_PORT" "$NC"
     local remote_info
@@ -511,9 +565,7 @@ deploy_vps() {
     [[ "$REMOTE_HOME" == /* ]] || die "Could not determine the VPS user's home directory."
     printf '%s✓ SSH connected%s · Linux %s · %s\n' "$GREEN" "$NC" "$REMOTE_ARCH" "$REMOTE_HOME"
     prompt_value APP_DIR "Remote install directory" "$DEFAULT_REMOTE_BASE"
-    [[ "$APP_DIR" == /* && "$APP_DIR" != *" "* && "$APP_DIR" != */../* &&
-        "$APP_DIR" != */.. && "$APP_DIR" != */. &&
-        "$APP_DIR" =~ ^/[A-Za-z0-9_./-]+$ ]] || die "Use an absolute remote path without spaces or '..'."
+    validate_remote_app_dir
 
     while true; do
         printf '%s→ Checking whether TCP/%s is available...%s\n' "$CYAN" "$WEB_PORT" "$NC"
@@ -609,7 +661,7 @@ cmd_tui() {
         printf '%s  1)%s Deploy to VPS (Docker or native)\n' "$GREEN" "$NC"
         printf '%s  2)%s Build locally\n' "$CYAN" "$NC"
         printf '%s  3)%s Start local app\n  4) Stop local app\n  5) Local status\n' "$MAGENTA" "$NC"
-        printf '  6) Local logs\n  7) Docker Compose up locally\n  8) Docker Compose down\n  q) Quit\n\n'
+        printf '  6) Local logs\n  7) Docker Compose up locally\n  8) Docker Compose down\n  9) Send VPS test email\n  q) Quit\n\n'
         local choice
         read -r -p "Select an option: " choice
         case "$choice" in
@@ -621,6 +673,7 @@ cmd_tui() {
             6) tail -n 100 "${ROOT_DIR}/data/notifier.log" 2>/dev/null || printf 'No local log yet.\n' ;;
             7) cmd_docker_up ;;
             8) cmd_docker_down ;;
+            9) cmd_vps_test_email ;;
             q|Q) break ;;
             *) printf '%sChoose one of the listed options.%s\n' "$YELLOW" "$NC" ;;
         esac
@@ -664,6 +717,7 @@ main() {
         follow-logs) tail -f "${ROOT_DIR}/data/notifier.log" ;;
         once) cmd_once ;;
         test-email) cmd_test_email ;;
+        vps-test-email) cmd_vps_test_email ;;
         docker-compose-up) cmd_docker_up ;;
         docker-compose-down) cmd_docker_down ;;
         help|-h|--help) show_help ;;
